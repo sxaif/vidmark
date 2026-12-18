@@ -1,0 +1,2729 @@
+openapi: 3.1.0
+info:
+  title: Vidmark API
+  version: 1.0.0
+  summary: Normative HTTP contract for Vidmark.
+  description: >
+    Mirrors phase-3/05-api-contracts.md. Request/response schemas define shape
+    and format validation only. Cross-field and server-state constraints
+    (exactly one of videoId/url, attachment single use, one active export,
+    version checks, sync-delete semantics) are described here and enforced at
+    runtime and in contract tests. SSE and edge WebSocket payloads are
+    documented in 05-api-contracts.md and 06-ai-integration-design.md rather
+    than modeled as OpenAPI response schemas.
+servers:
+  - url: /api/v1
+tags:
+  - name: Auth
+  - name: Users
+  - name: Preferences
+  - name: Videos
+  - name: Materials
+  - name: NoteIndex
+  - name: AI
+  - name: Translate
+  - name: Hovie
+  - name: Usage
+  - name: Privacy
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      operationId: register
+      summary: Register a local account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RegisterRequest'}
+      responses:
+        '202':
+          description: Accepted with an enumeration-safe response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AcceptedResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/email/verification/request:
+    post:
+      tags: [Auth]
+      operationId: requestEmailVerification
+      summary: Request an email verification code
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmailRequest'}
+      responses:
+        '202':
+          description: Accepted with an enumeration-safe response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AcceptedResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/email/verification/confirm:
+    post:
+      tags: [Auth]
+      operationId: confirmEmailVerification
+      summary: Confirm email and issue tokens
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VerificationConfirmRequest'}
+      responses:
+        '200':
+          description: Verified; web refresh cookie or extension JSON token by client.
+          headers:
+            Set-Cookie: {$ref: '#/components/headers/SetCookie'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AuthSession'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Log in with email and password
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LoginRequest'}
+      responses:
+        '200':
+          description: Authenticated; web refresh cookie or extension JSON token by client.
+          headers:
+            Set-Cookie: {$ref: '#/components/headers/SetCookie'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AuthSession'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/token:
+    post:
+      tags: [Auth]
+      operationId: refreshToken
+      summary: Rotate a refresh token
+      description: >
+        Web presents the vm_rt cookie plus the CSRF header. Extension presents
+        refreshToken in the JSON body with no cookie.
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RefreshRequest'}
+      responses:
+        '200':
+          description: Rotated session.
+          headers:
+            Set-Cookie: {$ref: '#/components/headers/SetCookie'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AuthSession'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: Revoke the presented refresh family and clear cookies
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfHeader: []
+        - {}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LogoutRequest'}
+      responses:
+        '204':
+          description: Revoked or already absent.
+          headers:
+            Set-Cookie: {$ref: '#/components/headers/SetCookie'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/reauth:
+    post:
+      tags: [Auth]
+      operationId: reauthenticate
+      summary: Obtain a fresh single-use reauthentication token for deletion
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReauthRequest'}
+      responses:
+        '200':
+          description: Fresh reauthentication token.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReauthResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/oauth/google/start:
+    get:
+      tags: [Auth]
+      operationId: startGoogleOAuth
+      summary: Start Google OAuth
+      description: purpose=reauth requires a logged-in web session.
+      security: []
+      parameters:
+        - name: client
+          in: query
+          required: false
+          schema: {type: string, enum: [web], default: web}
+        - name: purpose
+          in: query
+          required: false
+          schema: {type: string, enum: [reauth]}
+      responses:
+        '302':
+          description: Redirect to Google.
+          headers:
+            Location: {$ref: '#/components/headers/Location'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/oauth/google/callback:
+    get:
+      tags: [Auth]
+      operationId: googleOAuthCallback
+      summary: Google OAuth callback
+      security: []
+      parameters:
+        - {name: code, in: query, required: false, schema: {type: string}}
+        - {name: state, in: query, required: false, schema: {type: string}}
+        - {name: error, in: query, required: false, schema: {type: string}}
+      responses:
+        '302':
+          description: Redirect to dashboard or extension handoff.
+          headers:
+            Location: {$ref: '#/components/headers/Location'}
+            Set-Cookie: {$ref: '#/components/headers/SetCookie'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/extension/start:
+    post:
+      tags: [Auth]
+      operationId: startExtensionAuth
+      summary: Start the extension PKCE handoff
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ExtensionStartRequest'}
+      responses:
+        '200':
+          description: Google authorization URL.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ExtensionStartResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/extension/exchange:
+    post:
+      tags: [Auth]
+      operationId: exchangeExtensionCode
+      summary: Exchange a one-time extension handoff code
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ExtensionExchangeRequest'}
+      responses:
+        '200':
+          description: Extension session with JSON refresh token.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AuthSession'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/password-reset/request:
+    post:
+      tags: [Auth]
+      operationId: requestPasswordReset
+      summary: Request a password reset code
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmailRequest'}
+      responses:
+        '202':
+          description: Accepted with an enumeration-safe response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AcceptedResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/password-reset/confirm:
+    post:
+      tags: [Auth]
+      operationId: confirmPasswordReset
+      summary: Consume a reset code and change the password
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PasswordResetConfirmRequest'}
+      responses:
+        '204':
+          description: Password changed; all refresh tokens revoked.
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /users/me:
+    get:
+      tags: [Users]
+      operationId: getCurrentUser
+      summary: Get the current user profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User profile.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UserProfile'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    patch:
+      tags: [Users]
+      operationId: updateCurrentUser
+      summary: Update the current user profile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UserProfilePatch'}
+      responses:
+        '200':
+          description: Updated profile.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UserProfile'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /users/me/preferences:
+    get:
+      tags: [Preferences]
+      operationId: getPreferences
+      summary: Get preferences
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Preferences.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Preferences'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    put:
+      tags: [Preferences]
+      operationId: putPreferences
+      summary: Replace preferences
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PreferencesWrite'}
+      responses:
+        '200':
+          description: Preferences with incremented version.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Preferences'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /users/me/keybindings:
+    get:
+      tags: [Preferences]
+      operationId: listKeybindings
+      summary: List keybindings
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: At most 24 keybindings.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/KeybindingList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    put:
+      tags: [Preferences]
+      operationId: putKeybindings
+      summary: Replace the keybinding set
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/KeybindingWriteList'}
+      responses:
+        '200':
+          description: Stored keybindings.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/KeybindingList'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /users/me/site-rules:
+    get:
+      tags: [Preferences]
+      operationId: listSiteRules
+      summary: List site rules
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: At most 20 site rules.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SiteRuleList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    put:
+      tags: [Preferences]
+      operationId: upsertSiteRule
+      summary: Upsert one site rule by exact pattern
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SiteRuleWrite'}
+      responses:
+        '200':
+          description: Upserted site rule.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SiteRule'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    delete:
+      tags: [Preferences]
+      operationId: deleteSiteRule
+      summary: Delete a site rule by exact pattern
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Pattern'}
+      responses:
+        '204':
+          description: Deleted or already absent.
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /videos/resolve:
+    post:
+      tags: [Videos]
+      operationId: resolveVideo
+      summary: Normalize and resolve a video URL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VideoResolveRequest'}
+      responses:
+        '200':
+          description: Resolved video.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Video'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /videos/{id}:
+    get:
+      tags: [Videos]
+      operationId: getVideo
+      summary: Get an owned video
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      responses:
+        '200':
+          description: Video.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Video'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /materials:
+    post:
+      tags: [Materials]
+      operationId: createMaterial
+      summary: Create a learning material
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MaterialCreate'}
+      responses:
+        '201':
+          description: Created material.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Material'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+    get:
+      tags: [Materials]
+      operationId: listMaterials
+      summary: List material summaries
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: sourceType
+          in: query
+          required: false
+          schema: {$ref: '#/components/schemas/MaterialSourceType'}
+        - name: videoId
+          in: query
+          required: false
+          schema: {type: string, format: uuid}
+        - name: tag
+          in: query
+          required: false
+          schema: {type: string, maxLength: 40}
+        - name: q
+          in: query
+          required: false
+          schema: {type: string, maxLength: 500}
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
+      responses:
+        '200':
+          description: Materials ordered createdAt DESC, id DESC.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MaterialSummaryPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /materials/{id}:
+    get:
+      tags: [Materials]
+      operationId: getMaterial
+      summary: Get an owned material
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      responses:
+        '200':
+          description: Material including content.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Material'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      tags: [Materials]
+      operationId: patchMaterial
+      summary: Update mutable material fields
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MaterialPatch'}
+      responses:
+        '200':
+          description: Updated material.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Material'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+    delete:
+      tags: [Materials]
+      operationId: deleteMaterial
+      summary: Hard-delete an owned material
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      responses:
+        '204':
+          description: Deleted.
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /materials/{id}/export:
+    post:
+      tags: [Materials]
+      operationId: exportMaterial
+      summary: Generate a one-time Markdown export
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmptyRequest'}
+      responses:
+        '201':
+          description: Export descriptor with a 10-minute single-use token.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MaterialExportDescriptor'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /materials/exports/{exportId}/download:
+    get:
+      tags: [Materials]
+      operationId: downloadMaterialExport
+      summary: Download a material export with its one-time token
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/ExportId'}
+        - {$ref: '#/components/parameters/Token'}
+      responses:
+        '200':
+          description: Markdown artifact.
+          headers:
+            Content-Disposition: {$ref: '#/components/headers/ContentDisposition'}
+          content:
+            text/markdown:
+              schema: {type: string}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /note-index:
+    get:
+      tags: [NoteIndex]
+      operationId: listNoteIndex
+      summary: List local-vault note metadata
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: q, in: query, required: false, schema: {type: string, maxLength: 500}}
+        - {name: tag, in: query, required: false, schema: {type: string, maxLength: 40}}
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
+      responses:
+        '200':
+          description: Note index ordered updatedAt DESC, id DESC.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NoteIndexEntryPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /note-index/{vaultNoteUid}:
+    put:
+      tags: [NoteIndex]
+      operationId: upsertNoteIndex
+      summary: Upsert note metadata by vault note uid
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/VaultNoteUid'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NoteIndexUpsert'}
+      responses:
+        '200':
+          description: Upserted note index entry.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NoteIndexEntry'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    delete:
+      tags: [NoteIndex]
+      operationId: deleteNoteIndex
+      summary: Delete note metadata; never touches vault files
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/VaultNoteUid'}
+      responses:
+        '204':
+          description: Deleted or already absent.
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /ai/config:
+    get:
+      tags: [AI]
+      operationId: getAiConfig
+      summary: Get public AI feature configuration
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Feature availability without provider or model details.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AiConfig'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /ai/notes/sessions:
+    post:
+      tags: [AI]
+      operationId: startAiNotesSession
+      summary: Start an AI Notes session
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AiNotesStart'}
+      responses:
+        '201':
+          description: Session with a short-lived edge token.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AiNotesSession'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+    get:
+      tags: [AI]
+      operationId: listAiNotesSessions
+      summary: List AI Notes session metadata
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
+      responses:
+        '200':
+          description: Sessions ordered createdAt DESC, id DESC.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AiSessionSummaryPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /ai/notes/sessions/{id}:
+    get:
+      tags: [AI]
+      operationId: getAiNotesSession
+      summary: Get AI Notes session metadata
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      responses:
+        '200':
+          description: Session summary without edge token.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AiSessionSummary'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /ai/notes/sessions/{id}/events:
+    get:
+      tags: [AI]
+      operationId: streamAiNotesEvents
+      summary: Stream AI Notes lifecycle and note block events
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/LastEventId'}
+      responses:
+        '200':
+          description: Server-sent events; payloads are defined in 05-api-contracts.md section 7.2.
+          content:
+            text/event-stream:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /ai/notes/sessions/{id}/stop:
+    post:
+      tags: [AI]
+      operationId: stopAiNotesSession
+      summary: Stop an owned AI Notes session
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmptyRequest'}
+      responses:
+        '200':
+          description: Current session summary; idempotent.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AiSessionSummary'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /translate/config:
+    get:
+      tags: [Translate]
+      operationId: getTranslateConfig
+      summary: Get Live Translate configuration
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Language, voice and concurrency configuration.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TranslateConfig'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /translate/sessions:
+    post:
+      tags: [Translate]
+      operationId: startTranslateSession
+      summary: Start a Live Translate session
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TranslateStart'}
+      responses:
+        '201':
+          description: Session with a short-lived edge token.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TranslateSession'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+    get:
+      tags: [Translate]
+      operationId: listTranslateSessions
+      summary: List Live Translate session metadata
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
+      responses:
+        '200':
+          description: Sessions ordered createdAt DESC, id DESC.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TranslateSessionSummaryPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /translate/sessions/{id}:
+    get:
+      tags: [Translate]
+      operationId: getTranslateSession
+      summary: Get Live Translate session metadata
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      responses:
+        '200':
+          description: Session summary without edge token.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TranslateSessionSummary'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /translate/sessions/{id}/events:
+    get:
+      tags: [Translate]
+      operationId: streamTranslateEvents
+      summary: Stream Live Translate lifecycle and usage events
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/LastEventId'}
+      responses:
+        '200':
+          description: Server-sent events; payloads are defined in 05-api-contracts.md section 7.3.
+          content:
+            text/event-stream:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /translate/sessions/{id}/stop:
+    post:
+      tags: [Translate]
+      operationId: stopTranslateSession
+      summary: Stop an owned Live Translate session
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmptyRequest'}
+      responses:
+        '200':
+          description: Current session summary; idempotent.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TranslateSessionSummary'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /hovie/config:
+    get:
+      tags: [Hovie]
+      operationId: getHovieConfig
+      summary: Get Hovie configuration and context limits
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Hovie availability and limits.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HovieConfig'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /hovie/conversations:
+    post:
+      tags: [Hovie]
+      operationId: createHovieConversation
+      summary: Create a Hovie conversation
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/HovieConversationCreate'}
+      responses:
+        '201':
+          description: Created conversation.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HovieConversation'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    get:
+      tags: [Hovie]
+      operationId: listHovieConversations
+      summary: List Hovie conversations
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
+      responses:
+        '200':
+          description: Conversations ordered updatedAt DESC, id DESC.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HovieConversationSummaryPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /hovie/conversations/{id}:
+    get:
+      tags: [Hovie]
+      operationId: getHovieConversation
+      summary: Get a conversation and, when sync is on, its messages
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/MessageLimit'}
+        - {$ref: '#/components/parameters/MessageOffset'}
+      responses:
+        '200':
+          description: Conversation detail; messages only when syncEnabled=true.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HovieConversationDetail'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      tags: [Hovie]
+      operationId: updateHovieConversation
+      summary: Rename or change sync mode
+      description: Enabling sync requires hovie_chat_sync_consent; disabling sync hard-deletes stored messages.
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/HovieConversationUpdate'}
+      responses:
+        '200':
+          description: Updated conversation.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HovieConversation'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    delete:
+      tags: [Hovie]
+      operationId: deleteHovieConversation
+      summary: Hard-delete a conversation, its messages and attachments
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      responses:
+        '204':
+          description: Deleted.
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /hovie/conversations/{id}/attachments:
+    post:
+      tags: [Hovie]
+      operationId: uploadHovieAttachment
+      summary: Upload one image attachment
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/HovieAttachmentUpload'}
+      responses:
+        '201':
+          description: Attachment metadata.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HovieAttachment'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /hovie/conversations/{id}/messages:
+    post:
+      tags: [Hovie]
+      operationId: streamHovieMessage
+      summary: Send a turn and stream the assistant reply
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/HovieMessageRequest'}
+      responses:
+        '200':
+          description: Server-sent events; payloads are defined in 05-api-contracts.md section 7.4.
+          content:
+            text/event-stream:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /hovie/messages/{messageId}/save-material:
+    post:
+      tags: [Hovie]
+      operationId: saveHovieMessageAsMaterial
+      summary: Save a persisted assistant message as a HOVIE material
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/MessageId'}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SaveMessageMaterialRequest'}
+      responses:
+        '201':
+          description: Created material with sourceType HOVIE.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Material'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /hovie/ephemeral-replies/save-material:
+    post:
+      tags: [Hovie]
+      operationId: saveEphemeralHovieReplyAsMaterial
+      summary: Save an ephemeral Hovie reply as a HOVIE material
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EphemeralSaveRequest'}
+      responses:
+        '201':
+          description: Created material with sourceType HOVIE.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Material'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /usage/summary:
+    get:
+      tags: [Usage]
+      operationId: getUsageSummary
+      summary: Get operational usage totals and allowances
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/From'}
+        - {$ref: '#/components/parameters/To'}
+      responses:
+        '200':
+          description: Operational totals; never monetary fields.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UsageSummary'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /usage/records:
+    get:
+      tags: [Usage]
+      operationId: listUsageRecords
+      summary: List operational usage records
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: feature
+          in: query
+          required: false
+          schema: {$ref: '#/components/schemas/UsageFeature'}
+        - {$ref: '#/components/parameters/From'}
+        - {$ref: '#/components/parameters/To'}
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
+      responses:
+        '200':
+          description: Records ordered createdAt DESC, id DESC.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UsageRecordPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /privacy/preferences:
+    get:
+      tags: [Privacy]
+      operationId: getPrivacyPreferences
+      summary: Get consent preferences
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Privacy preferences.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PrivacyPreferences'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    patch:
+      tags: [Privacy]
+      operationId: patchPrivacyPreferences
+      summary: Change consent booleans
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PrivacyPreferencesPatch'}
+      responses:
+        '200':
+          description: Updated preferences.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PrivacyPreferences'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /privacy/exports:
+    post:
+      tags: [Privacy]
+      operationId: requestAccountExport
+      summary: Request an asynchronous account export
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmptyRequest'}
+      responses:
+        '202':
+          description: Export request accepted.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PrivacyRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+    get:
+      tags: [Privacy]
+      operationId: listAccountExports
+      summary: List export requests
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
+      responses:
+        '200':
+          description: Requests ordered requestedAt DESC, id DESC.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PrivacyRequestPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /privacy/exports/{id}:
+    get:
+      tags: [Privacy]
+      operationId: getAccountExport
+      summary: Get export status
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      responses:
+        '200':
+          description: Export request; EXPIRED is computed from expiresAt.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PrivacyRequest'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /privacy/exports/{id}/download-token:
+    post:
+      tags: [Privacy]
+      operationId: createAccountExportDownloadToken
+      summary: Mint a short-lived one-time download token
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmptyRequest'}
+      responses:
+        '200':
+          description: One-time download token.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ExportDownloadToken'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /privacy/exports/{id}/download:
+    get:
+      tags: [Privacy]
+      operationId: downloadAccountExport
+      summary: Download the export ZIP with its one-time token
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/Token'}
+      responses:
+        '200':
+          description: ZIP artifact.
+          headers:
+            Content-Disposition: {$ref: '#/components/headers/ContentDisposition'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/zip:
+              schema: {type: string, format: binary}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /privacy/exports/{id}/cancel:
+    post:
+      tags: [Privacy]
+      operationId: cancelAccountExport
+      summary: Cancel a pending or processing export
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmptyRequest'}
+      responses:
+        '200':
+          description: Cancelled request.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PrivacyRequest'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /privacy/deletions:
+    post:
+      tags: [Privacy]
+      operationId: requestAccountDeletion
+      summary: Request account deletion with fresh web reauthentication
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/ReauthToken'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DeletionRequest'}
+      responses:
+        '202':
+          description: Deletion accepted; account suspended for deletion.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeletionAccepted'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /privacy/deletions/{id}:
+    get:
+      tags: [Privacy]
+      operationId: getAccountDeletion
+      summary: Poll deletion status with a bearer or deletion ticket
+      security:
+        - bearerAuth: []
+        - deletionTicket: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      responses:
+        '200':
+          description: Deletion request status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PrivacyRequest'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /privacy/audit-events:
+    get:
+      tags: [Privacy]
+      operationId: listAuditEvents
+      summary: List the caller's metadata-only audit events
+      security:
+        - bearerAuth: []
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
+      responses:
+        '200':
+          description: Audit events from the last 365 days.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AuditEventPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: vm_rt
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+    deletionTicket:
+      type: apiKey
+      in: header
+      name: X-Deletion-Ticket
+  headers:
+    SetCookie:
+      description: Rotated or cleared refresh/CSRF cookies.
+      schema: {type: string}
+    Location:
+      description: Redirect target.
+      schema: {type: string, format: uri}
+    RetryAfter:
+      description: Seconds before retrying.
+      schema: {type: integer, minimum: 0}
+    ContentDisposition:
+      description: Attachment filename.
+      schema: {type: string}
+    CacheControl:
+      description: Cache directive.
+      schema: {type: string}
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+    Offset:
+      name: offset
+      in: query
+      required: false
+      schema: {type: integer, minimum: 0, default: 0}
+    From:
+      name: from
+      in: query
+      required: false
+      schema: {type: string, format: date-time}
+    To:
+      name: to
+      in: query
+      required: false
+      schema: {type: string, format: date-time}
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    ExportId:
+      name: exportId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    MessageId:
+      name: messageId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    VaultNoteUid:
+      name: vaultNoteUid
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._~-]+$'}
+    Pattern:
+      name: pattern
+      in: query
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 253}
+    Token:
+      name: token
+      in: query
+      required: true
+      schema: {type: string, minLength: 1}
+    MessageLimit:
+      name: messageLimit
+      in: query
+      required: false
+      schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+    MessageOffset:
+      name: messageOffset
+      in: query
+      required: false
+      schema: {type: integer, minimum: 0, default: 0}
+    LastEventId:
+      name: Last-Event-ID
+      in: header
+      required: false
+      schema: {type: string}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: {type: string, format: uuid, minLength: 36, maxLength: 36}
+    ReauthToken:
+      name: X-Reauth-Token
+      in: header
+      required: true
+      schema: {type: string, minLength: 1}
+  responses:
+    BadRequest:
+      description: Validation failure.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Unauthorized:
+      description: Unauthenticated, expired or invalid credentials.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Forbidden:
+      description: Authenticated but missing scope, consent, web client or reauthentication.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    NotFound:
+      description: Missing resource or resource not owned by the caller.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Conflict:
+      description: State conflict, version conflict or duplicate request.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    PayloadTooLarge:
+      description: Upload exceeds the documented size limit.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    UnsupportedMediaType:
+      description: Uploaded bytes are not an allowed media type.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    TooManyRequests:
+      description: Rate limited or an operational allowance is exhausted.
+      headers:
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    ServiceUnavailable:
+      description: Feature or dependency unavailable.
+      headers:
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+  schemas:
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error: {$ref: '#/components/schemas/ErrorDetail'}
+    ErrorDetail:
+      type: object
+      additionalProperties: false
+      required: [code, message, requestId]
+      properties:
+        code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]*$'
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+        requestId:
+          type: string
+    AcceptedResponse:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: {const: ACCEPTED}
+    EmptyRequest:
+      type: object
+      additionalProperties: false
+      maxProperties: 0
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: {type: string, format: email, maxLength: 254}
+        password: {type: string, minLength: 12, maxLength: 128}
+        client: {$ref: '#/components/schemas/AuthClient'}
+    EmailRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email: {type: string, format: email, maxLength: 254}
+    VerificationConfirmRequest:
+      type: object
+      additionalProperties: false
+      required: [email, code]
+      properties:
+        email: {type: string, format: email, maxLength: 254}
+        code: {type: string, minLength: 1, maxLength: 64}
+        client: {$ref: '#/components/schemas/AuthClient'}
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: {type: string, format: email, maxLength: 254}
+        password: {type: string, minLength: 1, maxLength: 128}
+        client: {$ref: '#/components/schemas/AuthClient'}
+    RefreshRequest:
+      type: object
+      additionalProperties: false
+      description: Empty for web cookie refresh; refreshToken for extension refresh.
+      properties:
+        refreshToken: {type: string, minLength: 1}
+    LogoutRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        refreshToken: {type: string, minLength: 1}
+    ReauthRequest:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password: {type: string, minLength: 1, maxLength: 128}
+    ReauthResponse:
+      type: object
+      additionalProperties: false
+      required: [reauthToken, expiresAt]
+      properties:
+        reauthToken: {type: string, minLength: 1}
+        expiresAt: {type: string, format: date-time}
+    ExtensionStartRequest:
+      type: object
+      additionalProperties: false
+      required: [codeChallenge, redirectUri]
+      properties:
+        codeChallenge: {type: string, minLength: 43, maxLength: 128}
+        redirectUri: {type: string, format: uri}
+    ExtensionStartResponse:
+      type: object
+      additionalProperties: false
+      required: [authorizationUrl, expiresAt]
+      properties:
+        authorizationUrl: {type: string, format: uri}
+        expiresAt: {type: string, format: date-time}
+    ExtensionExchangeRequest:
+      type: object
+      additionalProperties: false
+      required: [code, codeVerifier, redirectUri]
+      properties:
+        code: {type: string, minLength: 1}
+        codeVerifier: {type: string, minLength: 43, maxLength: 128}
+        redirectUri: {type: string, format: uri}
+    PasswordResetConfirmRequest:
+      type: object
+      additionalProperties: false
+      required: [email, code, newPassword]
+      properties:
+        email: {type: string, format: email, maxLength: 254}
+        code: {type: string, minLength: 1, maxLength: 64}
+        newPassword: {type: string, minLength: 12, maxLength: 128}
+    AuthClient:
+      type: string
+      enum: [WEB, EXTENSION]
+      default: WEB
+    AuthSession:
+      type: object
+      additionalProperties: false
+      required: [accessToken, tokenType, expiresIn, user]
+      properties:
+        accessToken: {type: string, minLength: 1}
+        tokenType: {const: Bearer}
+        expiresIn: {type: integer, minimum: 1}
+        refreshToken:
+          type: string
+          description: Present only for the EXTENSION client.
+        user: {$ref: '#/components/schemas/AuthUser'}
+    AuthUser:
+      type: object
+      additionalProperties: false
+      required: [id, emailVerified]
+      properties:
+        id: {type: string, format: uuid}
+        emailVerified: {type: boolean}
+    UserProfile:
+      type: object
+      additionalProperties: false
+      required: [id, displayName, avatarUrl, timezone, createdAt, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        displayName: {type: string, minLength: 1, maxLength: 80}
+        avatarUrl: {type: [string, 'null'], format: uri, pattern: '^https://', maxLength: 2048}
+        timezone: {type: string, minLength: 1, maxLength: 64}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    UserProfilePatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        displayName: {type: string, minLength: 1, maxLength: 80}
+        avatarUrl: {type: [string, 'null'], format: uri, pattern: '^https://', maxLength: 2048}
+        timezone: {type: string, minLength: 1, maxLength: 64}
+    Preferences:
+      type: object
+      additionalProperties: false
+      required: [userId, playback, overlay, ui, version, createdAt, updatedAt]
+      properties:
+        userId: {type: string, format: uuid}
+        playback: {$ref: '#/components/schemas/PlaybackPreferences'}
+        overlay: {$ref: '#/components/schemas/OverlayPreferences'}
+        ui: {$ref: '#/components/schemas/UiPreferences'}
+        version: {type: integer, minimum: 1}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    PlaybackPreferences:
+      type: object
+      additionalProperties: false
+      required: [defaultSpeed, rememberSpeed, preservesPitch, skipSeconds, overlayEnabled]
+      properties:
+        defaultSpeed: {type: number, minimum: 0.1, maximum: 16.0}
+        rememberSpeed: {type: boolean}
+        preservesPitch: {type: boolean}
+        skipSeconds: {type: integer, minimum: 1, maximum: 60}
+        overlayEnabled: {type: boolean}
+    OverlayPreferences:
+      type: object
+      additionalProperties: false
+      required: [opacity, position, showSpeedControls]
+      properties:
+        opacity: {type: number, minimum: 0.2, maximum: 1.0}
+        position: {type: string, enum: [top-left, top-right, bottom-left, bottom-right]}
+        showSpeedControls: {type: boolean}
+    UiPreferences:
+      type: object
+      additionalProperties: false
+      required: [theme, locale, notesLanguage, timestampsFormat]
+      properties:
+        theme: {type: string, enum: [system, light, dark]}
+        locale:
+          type: string
+          minLength: 2
+          maxLength: 35
+          pattern: '^(?:[A-Za-z]{2,3}(?:-[A-Za-z]{3}){0,3}|[A-Za-z]{4,8})(?:-[A-Za-z]{4})?(?:-(?:[A-Za-z]{2}|[0-9]{3}))?(?:-(?:[A-Za-z0-9]{5,8}|[0-9][A-Za-z0-9]{3}))*(?:-[0-9A-WY-Za-wy-z](?:-[A-Za-z0-9]{2,8})+)*(?:-x(?:-[A-Za-z0-9]{1,8})+)?$'
+        notesLanguage:
+          type: string
+          minLength: 2
+          maxLength: 35
+          pattern: '^(?:[A-Za-z]{2,3}(?:-[A-Za-z]{3}){0,3}|[A-Za-z]{4,8})(?:-[A-Za-z]{4})?(?:-(?:[A-Za-z]{2}|[0-9]{3}))?(?:-(?:[A-Za-z0-9]{5,8}|[0-9][A-Za-z0-9]{3}))*(?:-[0-9A-WY-Za-wy-z](?:-[A-Za-z0-9]{2,8})+)*(?:-x(?:-[A-Za-z0-9]{1,8})+)?$'
+        timestampsFormat: {type: string, enum: ['mm:ss', 'h:mm:ss']}
+    PreferencesWrite:
+      type: object
+      additionalProperties: false
+      required: [playback, overlay, ui]
+      properties:
+        playback: {$ref: '#/components/schemas/PlaybackWrite'}
+        overlay: {$ref: '#/components/schemas/OverlayWrite'}
+        ui: {$ref: '#/components/schemas/UiWrite'}
+        expectedVersion: {type: integer, minimum: 1}
+    PlaybackWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        defaultSpeed: {type: number, minimum: 0.1, maximum: 16.0}
+        rememberSpeed: {type: boolean}
+        preservesPitch: {type: boolean}
+        skipSeconds: {type: integer, minimum: 1, maximum: 60}
+        overlayEnabled: {type: boolean}
+    OverlayWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        opacity: {type: number, minimum: 0.2, maximum: 1.0}
+        position: {type: string, enum: [top-left, top-right, bottom-left, bottom-right]}
+        showSpeedControls: {type: boolean}
+    UiWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        theme: {type: string, enum: [system, light, dark]}
+        locale:
+          type: string
+          minLength: 2
+          maxLength: 35
+          pattern: '^(?:[A-Za-z]{2,3}(?:-[A-Za-z]{3}){0,3}|[A-Za-z]{4,8})(?:-[A-Za-z]{4})?(?:-(?:[A-Za-z]{2}|[0-9]{3}))?(?:-(?:[A-Za-z0-9]{5,8}|[0-9][A-Za-z0-9]{3}))*(?:-[0-9A-WY-Za-wy-z](?:-[A-Za-z0-9]{2,8})+)*(?:-x(?:-[A-Za-z0-9]{1,8})+)?$'
+        notesLanguage:
+          type: string
+          minLength: 2
+          maxLength: 35
+          pattern: '^(?:[A-Za-z]{2,3}(?:-[A-Za-z]{3}){0,3}|[A-Za-z]{4,8})(?:-[A-Za-z]{4})?(?:-(?:[A-Za-z]{2}|[0-9]{3}))?(?:-(?:[A-Za-z0-9]{5,8}|[0-9][A-Za-z0-9]{3}))*(?:-[0-9A-WY-Za-wy-z](?:-[A-Za-z0-9]{2,8})+)*(?:-x(?:-[A-Za-z0-9]{1,8})+)?$'
+        timestampsFormat: {type: string, enum: ['mm:ss', 'h:mm:ss']}
+    KeybindingAction:
+      type: string
+      enum:
+        - speed-down
+        - speed-up
+        - speed-reset
+        - skip-back
+        - skip-forward
+        - toggle-overlay
+        - save-note
+        - toggle-hovie
+        - toggle-ai-notes
+        - toggle-live-translate
+    KeybindingWrite:
+      type: object
+      additionalProperties: false
+      required: [action, keys]
+      properties:
+        action: {$ref: '#/components/schemas/KeybindingAction'}
+        keys: {type: string, minLength: 2, maxLength: 64}
+        enabled: {type: boolean, default: true}
+    Keybinding:
+      type: object
+      additionalProperties: false
+      required: [id, action, keys, enabled]
+      properties:
+        id: {type: string, format: uuid}
+        action: {$ref: '#/components/schemas/KeybindingAction'}
+        keys: {type: string, minLength: 2, maxLength: 64}
+        enabled: {type: boolean}
+    KeybindingWriteList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 24
+          items: {$ref: '#/components/schemas/KeybindingWrite'}
+    KeybindingList:
+      type: object
+      additionalProperties: false
+      required: [items, count]
+      properties:
+        items:
+          type: array
+          maxItems: 24
+          items: {$ref: '#/components/schemas/Keybinding'}
+        count: {type: integer, minimum: 0, maximum: 24}
+    SiteRuleRules:
+      type: object
+      additionalProperties: false
+      properties:
+        allowPlaybackControl: {type: boolean}
+        defaultSpeed: {type: number, minimum: 0.1, maximum: 16.0}
+        allowHovie: {type: boolean}
+        allowAiNotes: {type: boolean}
+        allowLiveTranslate: {type: boolean}
+        showOverlay: {type: boolean}
+    SiteRuleWrite:
+      type: object
+      additionalProperties: false
+      required: [pattern, rules]
+      properties:
+        pattern: {type: string, minLength: 1, maxLength: 253}
+        rules: {$ref: '#/components/schemas/SiteRuleRules'}
+        enabled: {type: boolean, default: true}
+    SiteRule:
+      type: object
+      additionalProperties: false
+      required: [id, pattern, rules, enabled, createdAt, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        pattern: {type: string, minLength: 1, maxLength: 253}
+        rules: {$ref: '#/components/schemas/SiteRuleRules'}
+        enabled: {type: boolean}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    SiteRuleList:
+      type: object
+      additionalProperties: false
+      required: [items, count]
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          items: {$ref: '#/components/schemas/SiteRule'}
+        count: {type: integer, minimum: 0, maximum: 20}
+    VideoResolveRequest:
+      type: object
+      additionalProperties: false
+      required: [url]
+      properties:
+        url: {type: string, minLength: 1, maxLength: 2048}
+    Video:
+      type: object
+      additionalProperties: false
+      required: [id, canonicalUrl, provider, providerVideoId, title, durationSeconds, thumbnailUrl, firstSeenAt, lastSeenAt]
+      properties:
+        id: {type: string, format: uuid}
+        canonicalUrl: {type: string, maxLength: 2048}
+        provider: {type: string, enum: [YOUTUBE, VIMEO, UDEMY, SKILLSHARE, COURSERA, OTHER]}
+        providerVideoId: {type: string}
+        title: {type: [string, 'null']}
+        durationSeconds: {type: [integer, 'null'], minimum: 0}
+        thumbnailUrl: {type: [string, 'null'], format: uri}
+        firstSeenAt: {type: string, format: date-time}
+        lastSeenAt: {type: string, format: date-time}
+    Tag:
+      type: string
+      minLength: 1
+      maxLength: 40
+    MaterialSourceType:
+      type: string
+      enum: [MANUAL, IMPORT, HOVIE]
+    MaterialCreate:
+      type: object
+      additionalProperties: false
+      required: [title, contentMarkdown]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 500}
+        contentMarkdown:
+          type: string
+          minLength: 1
+          maxLength: 1048576
+          description: UTF-8 byte length must be 1..1048576.
+        contentFormat: {type: string, enum: [MARKDOWN, PLAIN], default: MARKDOWN}
+        sourceType:
+          type: string
+          enum: [MANUAL, IMPORT]
+          default: MANUAL
+          description: HOVIE is assigned only by Hovie save endpoints.
+        sourceSessionId: {type: [string, 'null'], format: uuid}
+        videoId: {type: [string, 'null'], format: uuid}
+        videoUrl: {type: [string, 'null'], pattern: '^https?://', maxLength: 2048}
+        tags:
+          type: array
+          maxItems: 20
+          items: {$ref: '#/components/schemas/Tag'}
+        language: {type: [string, 'null'], maxLength: 16}
+    Material:
+      type: object
+      additionalProperties: false
+      required: [id, title, contentMarkdown, contentFormat, sourceType, sourceSessionId, videoId, videoUrl, tags, language, sizeBytes, createdAt, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string, minLength: 1, maxLength: 500}
+        contentMarkdown: {type: string, minLength: 1, maxLength: 1048576}
+        contentFormat: {type: string, enum: [MARKDOWN, PLAIN]}
+        sourceType: {$ref: '#/components/schemas/MaterialSourceType'}
+        sourceSessionId: {type: [string, 'null'], format: uuid}
+        videoId: {type: [string, 'null'], format: uuid}
+        videoUrl: {type: [string, 'null'], pattern: '^https?://', maxLength: 2048}
+        tags:
+          type: array
+          maxItems: 20
+          items: {$ref: '#/components/schemas/Tag'}
+        language: {type: [string, 'null'], maxLength: 16}
+        sizeBytes: {type: integer, minimum: 1, maximum: 1048576}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    MaterialSummary:
+      type: object
+      additionalProperties: false
+      required: [id, title, sourceType, videoId, tags, sizeBytes, createdAt, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string, minLength: 1, maxLength: 500}
+        sourceType: {$ref: '#/components/schemas/MaterialSourceType'}
+        videoId: {type: [string, 'null'], format: uuid}
+        tags:
+          type: array
+          maxItems: 20
+          items: {$ref: '#/components/schemas/Tag'}
+        sizeBytes: {type: integer, minimum: 1, maximum: 1048576}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    MaterialPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: {type: string, minLength: 1, maxLength: 500}
+        contentMarkdown:
+          type: string
+          minLength: 1
+          maxLength: 1048576
+          description: Replacement recomputes sizeBytes and re-enforces the storage cap.
+        contentFormat: {type: string, enum: [MARKDOWN, PLAIN]}
+        tags:
+          type: array
+          maxItems: 20
+          items: {$ref: '#/components/schemas/Tag'}
+        language: {type: [string, 'null'], maxLength: 16}
+        videoUrl: {type: [string, 'null'], pattern: '^https?://', maxLength: 2048}
+    MaterialExportDescriptor:
+      type: object
+      additionalProperties: false
+      required: [exportId, downloadUrl, token, expiresAt]
+      properties:
+        exportId: {type: string, format: uuid}
+        downloadUrl: {type: string}
+        token: {type: string, minLength: 1}
+        expiresAt: {type: string, format: date-time}
+    NoteHeading:
+      type: object
+      additionalProperties: false
+      required: [level, text]
+      properties:
+        level: {type: integer, minimum: 1, maximum: 6}
+        text: {type: string, minLength: 1, maxLength: 200}
+    NoteIndexUpsert:
+      type: object
+      additionalProperties: false
+      required: [title, headings, tags]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 500}
+        headings:
+          type: array
+          maxItems: 200
+          items: {$ref: '#/components/schemas/NoteHeading'}
+        tags:
+          type: array
+          maxItems: 20
+          items: {$ref: '#/components/schemas/Tag'}
+        videoUrl: {type: [string, 'null'], pattern: '^https?://', maxLength: 2048}
+    NoteIndexEntry:
+      type: object
+      additionalProperties: false
+      required: [id, vaultNoteUid, materialId, title, headings, tags, videoUrl, createdAt, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        vaultNoteUid: {type: string, minLength: 1, maxLength: 128}
+        materialId: {type: [string, 'null'], format: uuid}
+        title: {type: string, minLength: 1, maxLength: 500}
+        headings:
+          type: array
+          maxItems: 200
+          items: {$ref: '#/components/schemas/NoteHeading'}
+        tags:
+          type: array
+          maxItems: 20
+          items: {$ref: '#/components/schemas/Tag'}
+        videoUrl: {type: [string, 'null'], pattern: '^https?://', maxLength: 2048}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    AiLanguage:
+      type: string
+      enum: [ar, zh, cs, nl, en, fi, fr, de, el, hi, hu, id, it, ja, ko, ms, pl, pt, ro, ru, sk, es, sv, tr]
+    AiSourceLanguage:
+      type: string
+      enum: [auto, ar, zh, cs, nl, en, fi, fr, de, el, hi, hu, id, it, ja, ko, ms, pl, pt, ro, ru, sk, es, sv, tr]
+    AiNotesStart:
+      type: object
+      additionalProperties: false
+      required: [noteUid, outputLanguage, capture, consent]
+      properties:
+        videoId: {type: string, format: uuid}
+        url: {type: string, minLength: 1, maxLength: 2048}
+        noteUid: {type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._~-]+$'}
+        sourceLanguage: {$ref: '#/components/schemas/AiSourceLanguage'}
+        outputLanguage: {$ref: '#/components/schemas/AiLanguage'}
+        capture: {$ref: '#/components/schemas/AiNotesCapture'}
+        consent: {const: true}
+    AiNotesCapture:
+      type: object
+      additionalProperties: false
+      required: [audio]
+      properties:
+        audio: {const: true}
+        frames: {type: boolean, default: false}
+    EdgeEndpoint:
+      type: object
+      additionalProperties: false
+      required: [wsUrl, token, expiresAt]
+      properties:
+        wsUrl: {type: string, format: uri}
+        token: {type: string, minLength: 1}
+        expiresAt: {type: string, format: date-time}
+    AiSessionStatus:
+      type: string
+      enum: [PENDING, ACTIVE, STOPPING, COMPLETED, STOPPED, EXPIRED, FAILED]
+    AiNotesSession:
+      type: object
+      additionalProperties: false
+      required: [id, feature, status, retentionMode, sourceLanguage, outputLanguage, edge, eventsUrl, createdAt, endedAt]
+      properties:
+        id: {type: string, format: uuid}
+        feature: {const: AI_NOTES}
+        status: {$ref: '#/components/schemas/AiSessionStatus'}
+        retentionMode: {const: EPHEMERAL}
+        sourceLanguage: {$ref: '#/components/schemas/AiSourceLanguage'}
+        outputLanguage: {$ref: '#/components/schemas/AiLanguage'}
+        edge: {$ref: '#/components/schemas/EdgeEndpoint'}
+        eventsUrl: {type: string}
+        createdAt: {type: string, format: date-time}
+        endedAt: {type: [string, 'null'], format: date-time}
+    AiSessionSummary:
+      type: object
+      additionalProperties: false
+      required: [id, feature, status, retentionMode, sourceLanguage, outputLanguage, videoId, createdAt, startedAt, endedAt, mediaMsProcessed]
+      properties:
+        id: {type: string, format: uuid}
+        feature: {const: AI_NOTES}
+        status: {$ref: '#/components/schemas/AiSessionStatus'}
+        retentionMode: {const: EPHEMERAL}
+        sourceLanguage: {$ref: '#/components/schemas/AiSourceLanguage'}
+        outputLanguage: {$ref: '#/components/schemas/AiLanguage'}
+        videoId: {type: [string, 'null'], format: uuid}
+        createdAt: {type: string, format: date-time}
+        startedAt: {type: [string, 'null'], format: date-time}
+        endedAt: {type: [string, 'null'], format: date-time}
+        mediaMsProcessed: {type: integer, minimum: 0}
+        errorCode: {type: [string, 'null']}
+    AiConfig:
+      type: object
+      additionalProperties: false
+      required: [features, retention, limits]
+      properties:
+        features: {$ref: '#/components/schemas/AiFeatures'}
+        retention: {$ref: '#/components/schemas/AiRetention'}
+        limits: {$ref: '#/components/schemas/AiLimits'}
+    AiFeatures:
+      type: object
+      additionalProperties: false
+      required: [notes, translate, hovie]
+      properties:
+        notes:
+          type: object
+          additionalProperties: false
+          required: [enabled, outputLanguages, sourceLanguages]
+          properties:
+            enabled: {type: boolean}
+            outputLanguages:
+              type: array
+              items: {$ref: '#/components/schemas/AiLanguage'}
+            sourceLanguages:
+              type: array
+              items: {$ref: '#/components/schemas/AiSourceLanguage'}
+        translate:
+          type: object
+          additionalProperties: false
+          required: [enabled]
+          properties:
+            enabled: {type: boolean}
+        hovie:
+          type: object
+          additionalProperties: false
+          required: [enabled, visionEnabled]
+          properties:
+            enabled: {type: boolean}
+            visionEnabled: {type: boolean}
+    AiRetention:
+      type: object
+      additionalProperties: false
+      required: [mode, policyVersion]
+      properties:
+        mode: {const: EPHEMERAL}
+        policyVersion: {const: '1'}
+    AiLimits:
+      type: object
+      additionalProperties: false
+      required: [shownInUsage]
+      properties:
+        shownInUsage: {const: true}
+    TranslateLanguage:
+      type: string
+      enum: [en, es, pt, fr, de, ru, ar, hi, zh, ja, ko]
+    TranslateSourceLanguage:
+      type: string
+      enum: [auto, en, es, pt, fr, de, ru, ar, hi, zh, ja, ko]
+    TranslateStart:
+      type: object
+      additionalProperties: false
+      required: [targetLang, consent]
+      properties:
+        videoId: {type: [string, 'null'], format: uuid}
+        sourceLang: {$ref: '#/components/schemas/TranslateSourceLanguage'}
+        targetLang: {$ref: '#/components/schemas/TranslateLanguage'}
+        voiceProfile: {type: string, enum: [DEFAULT, NEUTRAL, MALE, FEMALE], default: DEFAULT}
+        voiceSpeed: {type: number, minimum: 0.5, maximum: 2.0, default: 1.0}
+        consent: {const: true}
+    TranslateSession:
+      type: object
+      additionalProperties: false
+      required: [id, feature, status, retentionMode, sourceLang, targetLang, voiceProfile, voiceSpeed, edge, eventsUrl, createdAt, endedAt]
+      properties:
+        id: {type: string, format: uuid}
+        feature: {const: LIVE_TRANSLATE}
+        status: {$ref: '#/components/schemas/AiSessionStatus'}
+        retentionMode: {const: EPHEMERAL}
+        sourceLang: {$ref: '#/components/schemas/TranslateSourceLanguage'}
+        targetLang: {$ref: '#/components/schemas/TranslateLanguage'}
+        voiceProfile: {type: string, enum: [DEFAULT, NEUTRAL, MALE, FEMALE]}
+        voiceSpeed: {type: number, minimum: 0.5, maximum: 2.0}
+        edge: {$ref: '#/components/schemas/EdgeEndpoint'}
+        eventsUrl: {type: string}
+        createdAt: {type: string, format: date-time}
+        endedAt: {type: [string, 'null'], format: date-time}
+    TranslateSessionSummary:
+      type: object
+      additionalProperties: false
+      required: [id, feature, status, sourceLang, targetLang, voiceProfile, voiceSpeed, videoId, createdAt, startedAt, endedAt, mediaMsProcessed]
+      properties:
+        id: {type: string, format: uuid}
+        feature: {const: LIVE_TRANSLATE}
+        status: {$ref: '#/components/schemas/AiSessionStatus'}
+        sourceLang: {$ref: '#/components/schemas/TranslateSourceLanguage'}
+        targetLang: {$ref: '#/components/schemas/TranslateLanguage'}
+        voiceProfile: {type: string, enum: [DEFAULT, NEUTRAL, MALE, FEMALE]}
+        voiceSpeed: {type: number, minimum: 0.5, maximum: 2.0}
+        videoId: {type: [string, 'null'], format: uuid}
+        createdAt: {type: string, format: date-time}
+        startedAt: {type: [string, 'null'], format: date-time}
+        endedAt: {type: [string, 'null'], format: date-time}
+        mediaMsProcessed: {type: integer, minimum: 0}
+        errorCode: {type: [string, 'null']}
+    TranslateConfig:
+      type: object
+      additionalProperties: false
+      required: [targetLanguages, sourceLanguages, voices, voiceSpeedRange, limits]
+      properties:
+        targetLanguages:
+          type: array
+          items: {$ref: '#/components/schemas/TranslateLanguageOption'}
+        sourceLanguages:
+          type: array
+          items: {$ref: '#/components/schemas/TranslateSourceLanguage'}
+        voices:
+          type: array
+          items: {$ref: '#/components/schemas/TranslateVoice'}
+        voiceSpeedRange: {$ref: '#/components/schemas/VoiceSpeedRange'}
+        limits: {$ref: '#/components/schemas/TranslateLimits'}
+    TranslateLanguageOption:
+      type: object
+      additionalProperties: false
+      required: [code, label, rtl]
+      properties:
+        code: {$ref: '#/components/schemas/TranslateLanguage'}
+        label: {type: string, minLength: 1}
+        rtl: {type: boolean}
+    TranslateVoice:
+      type: object
+      additionalProperties: false
+      required: [profile, label]
+      properties:
+        profile: {type: string, enum: [DEFAULT, NEUTRAL, MALE, FEMALE]}
+        label: {type: string, minLength: 1}
+    VoiceSpeedRange:
+      type: object
+      additionalProperties: false
+      required: [min, max]
+      properties:
+        min: {const: 0.5}
+        max: {const: 2.0}
+    TranslateLimits:
+      type: object
+      additionalProperties: false
+      required: [maxConcurrentSessionsPerUser]
+      properties:
+        maxConcurrentSessionsPerUser: {type: integer, minimum: 1}
+    HovieConfig:
+      type: object
+      additionalProperties: false
+      required: [enabled, visionEnabled, syncAvailable, maxContextMarkdownChars, maxContextTranscriptChars, maxImagesPerTurn, maxImageBytes, allowedImageTypes, defaultRetention]
+      properties:
+        enabled: {type: boolean}
+        visionEnabled: {type: boolean}
+        syncAvailable: {const: true}
+        maxContextMarkdownChars: {const: 32000}
+        maxContextTranscriptChars: {const: 8000}
+        maxImagesPerTurn: {const: 4}
+        maxImageBytes: {const: 5242880}
+        allowedImageTypes:
+          type: array
+          items: {type: string, enum: [image/jpeg, image/png, image/webp]}
+        defaultRetention: {const: EPHEMERAL}
+    HovieConversationCreate:
+      type: object
+      additionalProperties: false
+      properties:
+        title: {type: string, minLength: 1, maxLength: 200}
+        videoId: {type: string, format: uuid}
+        materialId: {type: string, format: uuid}
+        syncEnabled: {type: boolean, default: false}
+    HovieConversation:
+      type: object
+      additionalProperties: false
+      required: [id, title, videoId, materialId, syncEnabled, version, createdAt, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string, minLength: 1, maxLength: 200}
+        videoId: {type: [string, 'null'], format: uuid}
+        materialId: {type: [string, 'null'], format: uuid}
+        syncEnabled: {type: boolean}
+        version: {type: integer, minimum: 1}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    HovieConversationSummary:
+      type: object
+      additionalProperties: false
+      required: [id, title, videoId, materialId, syncEnabled, version, lastMessageAt, createdAt, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string, minLength: 1, maxLength: 200}
+        videoId: {type: [string, 'null'], format: uuid}
+        materialId: {type: [string, 'null'], format: uuid}
+        syncEnabled: {type: boolean}
+        version: {type: integer, minimum: 1}
+        lastMessageAt: {type: [string, 'null'], format: date-time}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    HovieConversationDetail:
+      type: object
+      additionalProperties: false
+      required: [id, title, videoId, materialId, syncEnabled, version, lastMessageAt, createdAt, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string, minLength: 1, maxLength: 200}
+        videoId: {type: [string, 'null'], format: uuid}
+        materialId: {type: [string, 'null'], format: uuid}
+        syncEnabled: {type: boolean}
+        version: {type: integer, minimum: 1}
+        lastMessageAt: {type: [string, 'null'], format: date-time}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        messages:
+          allOf:
+            - {$ref: '#/components/schemas/HovieMessagePage'}
+          description: Present only when syncEnabled=true.
+    HovieConversationUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      anyOf:
+        - {required: [title]}
+        - {required: [syncEnabled]}
+      properties:
+        title: {type: string, minLength: 1, maxLength: 200}
+        syncEnabled: {type: boolean}
+        expectedVersion: {type: integer, minimum: 1}
+    HovieAttachmentUpload:
+      type: object
+      additionalProperties: false
+      required: [file]
+      properties:
+        file: {type: string, format: binary}
+    HovieAttachment:
+      type: object
+      additionalProperties: false
+      required: [id, conversationId, contentType, sizeBytes, width, height, expiresAt, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        conversationId: {type: string, format: uuid}
+        contentType: {type: string, enum: [image/jpeg, image/png, image/webp]}
+        sizeBytes: {type: integer, minimum: 1, maximum: 5242880}
+        width: {type: integer, minimum: 1}
+        height: {type: integer, minimum: 1}
+        expiresAt: {type: string, format: date-time}
+        createdAt: {type: string, format: date-time}
+    HovieContext:
+      type: object
+      additionalProperties: false
+      properties:
+        videoId: {type: [string, 'null'], format: uuid}
+        materialId: {type: [string, 'null'], format: uuid}
+        noteMarkdown: {type: string, maxLength: 32000}
+        transcript: {type: string, maxLength: 8000}
+        currentTimeMs: {type: integer, minimum: 0}
+    HovieMessageRequest:
+      type: object
+      additionalProperties: false
+      required: [consent]
+      anyOf:
+        - {required: [message]}
+        - {required: [attachmentIds]}
+      properties:
+        message: {type: string, minLength: 1, maxLength: 8000}
+        attachmentIds:
+          type: array
+          minItems: 1
+          maxItems: 4
+          uniqueItems: true
+          items: {type: string, format: uuid}
+        context: {$ref: '#/components/schemas/HovieContext'}
+        consent: {const: true}
+    Citation:
+      type: object
+      additionalProperties: false
+      required: [index, url, sourceType]
+      properties:
+        index: {type: integer, minimum: 1}
+        title: {type: [string, 'null']}
+        url: {type: string, format: uri}
+        snippet: {type: [string, 'null']}
+        sourceType: {type: string, enum: [WEB, MATERIAL, NOTE_CONTEXT]}
+    HovieMessage:
+      type: object
+      additionalProperties: false
+      required: [id, conversationId, role, contentMarkdown, citations, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        conversationId: {type: string, format: uuid}
+        role: {type: string, enum: [USER, ASSISTANT]}
+        contentMarkdown: {type: string}
+        citations:
+          type: array
+          items: {$ref: '#/components/schemas/Citation'}
+        createdAt: {type: string, format: date-time}
+    SaveMessageMaterialRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title: {type: string, minLength: 1, maxLength: 500}
+        tags:
+          type: array
+          maxItems: 20
+          items: {$ref: '#/components/schemas/Tag'}
+    EphemeralSaveRequest:
+      type: object
+      additionalProperties: false
+      required: [contentMarkdown]
+      properties:
+        contentMarkdown:
+          type: string
+          minLength: 1
+          maxLength: 1048576
+          description: UTF-8 byte length must be 1..1048576.
+        title: {type: string, minLength: 1, maxLength: 500}
+        tags:
+          type: array
+          maxItems: 20
+          items: {$ref: '#/components/schemas/Tag'}
+        language:
+          type: string
+          minLength: 2
+          maxLength: 16
+          pattern: '^(?:[A-Za-z]{2,3}(?:-[A-Za-z]{3}){0,3}|[A-Za-z]{4,8})(?:-[A-Za-z]{4})?(?:-(?:[A-Za-z]{2}|[0-9]{3}))?(?:-(?:[A-Za-z0-9]{5,8}|[0-9][A-Za-z0-9]{3}))*(?:-[0-9A-WY-Za-wy-z](?:-[A-Za-z0-9]{2,8})+)*(?:-x(?:-[A-Za-z0-9]{1,8})+)?$'
+    UsageFeature:
+      type: string
+      enum: [AI_NOTES, LIVE_TRANSLATE, HOVIE, MATERIALS]
+    UsageMetric:
+      type: string
+      enum: [MEDIA_MS, REQUESTS, AUDIO_BYTES, INPUT_TOKENS, OUTPUT_TOKENS, IMAGES, STORAGE_BYTES]
+    UsageWindow:
+      type: string
+      enum: [DAY, MONTH, CURRENT]
+    UsageFeatureAiNotes:
+      type: object
+      additionalProperties: false
+      properties:
+        requests: {type: integer, minimum: 0}
+        mediaMs: {type: integer, minimum: 0}
+        images: {type: integer, minimum: 0}
+        inputTokens: {type: integer, minimum: 0}
+        outputTokens: {type: integer, minimum: 0}
+        audioBytes: {type: integer, minimum: 0}
+    UsageFeatureTranslate:
+      type: object
+      additionalProperties: false
+      properties:
+        requests: {type: integer, minimum: 0}
+        mediaMs: {type: integer, minimum: 0}
+        audioBytes: {type: integer, minimum: 0}
+    UsageFeatureHovie:
+      type: object
+      additionalProperties: false
+      properties:
+        requests: {type: integer, minimum: 0}
+        inputTokens: {type: integer, minimum: 0}
+        outputTokens: {type: integer, minimum: 0}
+        images: {type: integer, minimum: 0}
+    UsageFeatureMaterials:
+      type: object
+      additionalProperties: false
+      properties:
+        storageBytes: {type: integer, minimum: 0}
+    UsageFeatures:
+      type: object
+      additionalProperties: false
+      properties:
+        AI_NOTES: {$ref: '#/components/schemas/UsageFeatureAiNotes'}
+        LIVE_TRANSLATE: {$ref: '#/components/schemas/UsageFeatureTranslate'}
+        HOVIE: {$ref: '#/components/schemas/UsageFeatureHovie'}
+        MATERIALS: {$ref: '#/components/schemas/UsageFeatureMaterials'}
+    UsageAllowance:
+      type: object
+      additionalProperties: false
+      required: [feature, metric, window, limitQuantity, usedQuantity, remainingQuantity, resetsAt]
+      properties:
+        feature: {$ref: '#/components/schemas/UsageFeature'}
+        metric: {$ref: '#/components/schemas/UsageMetric'}
+        window: {$ref: '#/components/schemas/UsageWindow'}
+        limitQuantity: {type: integer, minimum: 0}
+        usedQuantity: {type: integer, minimum: 0}
+        remainingQuantity: {type: integer, minimum: 0}
+        resetsAt: {type: [string, 'null'], format: date-time}
+    UsageSummary:
+      type: object
+      additionalProperties: false
+      required: [from, to, generatedAt, limitsEnabled, features]
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        generatedAt: {type: string, format: date-time}
+        limitsEnabled: {type: boolean}
+        features: {$ref: '#/components/schemas/UsageFeatures'}
+        allowances:
+          type: array
+          items: {$ref: '#/components/schemas/UsageAllowance'}
+    UsageRecord:
+      type: object
+      additionalProperties: false
+      required: [id, feature, metric, quantity, periodStart, periodType, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        feature: {$ref: '#/components/schemas/UsageFeature'}
+        metric: {$ref: '#/components/schemas/UsageMetric'}
+        quantity: {type: integer, minimum: 0}
+        periodStart: {type: string, format: date-time}
+        periodType: {type: string, enum: [DAY, MONTH]}
+        createdAt: {type: string, format: date-time}
+    PrivacyPreferences:
+      type: object
+      additionalProperties: false
+      required: [userId, aiNotesConsent, hovieConsent, translateConsent, hovieChatSyncConsent, analyticsConsent, aiInputRetention, version, updatedAt]
+      properties:
+        userId: {type: string, format: uuid}
+        aiNotesConsent: {type: boolean}
+        hovieConsent: {type: boolean}
+        translateConsent: {type: boolean}
+        hovieChatSyncConsent: {type: boolean}
+        analyticsConsent: {type: boolean}
+        aiInputRetention: {const: false}
+        version: {type: integer, minimum: 1}
+        updatedAt: {type: string, format: date-time}
+    PrivacyPreferencesPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >
+        Accepts the five mutable booleans plus expectedVersion. aiInputRetention
+        is read-only false and is accepted only as a no-op alongside another
+        valid change; true is rejected.
+      anyOf:
+        - {required: [aiNotesConsent]}
+        - {required: [hovieConsent]}
+        - {required: [translateConsent]}
+        - {required: [hovieChatSyncConsent]}
+        - {required: [analyticsConsent]}
+      properties:
+        aiNotesConsent: {type: boolean}
+        hovieConsent: {type: boolean}
+        translateConsent: {type: boolean}
+        hovieChatSyncConsent: {type: boolean}
+        analyticsConsent: {type: boolean}
+        aiInputRetention: {const: false}
+        expectedVersion: {type: integer, minimum: 1}
+    PrivacyRequestType:
+      type: string
+      enum: [EXPORT, DELETION]
+    PrivacyRequestStatus:
+      type: string
+      enum: [PENDING, PROCESSING, COMPLETED, FAILED, CANCELLED, EXPIRED]
+    PrivacyRequest:
+      type: object
+      additionalProperties: false
+      required: [id, type, status, requestedAt, startedAt, completedAt, expiresAt, downloadAvailable]
+      properties:
+        id: {type: string, format: uuid}
+        type: {$ref: '#/components/schemas/PrivacyRequestType'}
+        status: {$ref: '#/components/schemas/PrivacyRequestStatus'}
+        requestedAt: {type: string, format: date-time}
+        startedAt: {type: [string, 'null'], format: date-time}
+        completedAt: {type: [string, 'null'], format: date-time}
+        expiresAt: {type: [string, 'null'], format: date-time}
+        downloadAvailable: {type: boolean}
+        failureCode: {type: [string, 'null']}
+    ExportDownloadToken:
+      type: object
+      additionalProperties: false
+      required: [token, downloadUrl, expiresAt]
+      properties:
+        token: {type: string, minLength: 1}
+        downloadUrl: {type: string}
+        expiresAt: {type: string, format: date-time}
+    DeletionRequest:
+      type: object
+      additionalProperties: false
+      required: [confirmation]
+      properties:
+        confirmation: {const: DELETE}
+    DeletionAccepted:
+      type: object
+      additionalProperties: false
+      required: [request, deletionTicket, ticketExpiresAt]
+      properties:
+        request: {$ref: '#/components/schemas/PrivacyRequest'}
+        deletionTicket: {type: string, minLength: 1}
+        ticketExpiresAt: {type: string, format: date-time}
+    AuditEvent:
+      type: object
+      additionalProperties: false
+      required: [id, actorType, action, details, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        actorType: {type: string, enum: [USER, SYSTEM, ADMIN]}
+        action: {type: string}
+        resourceType: {type: [string, 'null']}
+        resourceId: {type: [string, 'null']}
+        userAgentFamily: {type: [string, 'null']}
+        details:
+          type: object
+          additionalProperties: true
+        createdAt: {type: string, format: date-time}
+    MaterialSummaryPage:
+      type: object
+      additionalProperties: false
+      required: [items, limit, offset]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/MaterialSummary'}
+        limit: {type: integer, minimum: 1}
+        offset: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0}
+    NoteIndexEntryPage:
+      type: object
+      additionalProperties: false
+      required: [items, limit, offset]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/NoteIndexEntry'}
+        limit: {type: integer, minimum: 1}
+        offset: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0}
+    AiSessionSummaryPage:
+      type: object
+      additionalProperties: false
+      required: [items, limit, offset]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/AiSessionSummary'}
+        limit: {type: integer, minimum: 1}
+        offset: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0}
+    TranslateSessionSummaryPage:
+      type: object
+      additionalProperties: false
+      required: [items, limit, offset]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/TranslateSessionSummary'}
+        limit: {type: integer, minimum: 1}
+        offset: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0}
+    HovieConversationSummaryPage:
+      type: object
+      additionalProperties: false
+      required: [items, limit, offset]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/HovieConversationSummary'}
+        limit: {type: integer, minimum: 1}
+        offset: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0}
+    HovieMessagePage:
+      type: object
+      additionalProperties: false
+      required: [items, limit, offset]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/HovieMessage'}
+        limit: {type: integer, minimum: 1}
+        offset: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0}
+    UsageRecordPage:
+      type: object
+      additionalProperties: false
+      required: [items, limit, offset]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/UsageRecord'}
+        limit: {type: integer, minimum: 1}
+        offset: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0}
+    PrivacyRequestPage:
+      type: object
+      additionalProperties: false
+      required: [items, limit, offset]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/PrivacyRequest'}
+        limit: {type: integer, minimum: 1}
+        offset: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0}
+    AuditEventPage:
+      type: object
+      additionalProperties: false
+      required: [items, limit, offset]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/AuditEvent'}
+        limit: {type: integer, minimum: 1}
+        offset: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0}

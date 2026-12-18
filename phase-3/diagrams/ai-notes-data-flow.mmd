@@ -1,0 +1,29 @@
+sequenceDiagram
+  autonumber
+  participant U as User
+  participant X as Extension
+  participant J as Java API
+  participant R as Redis
+  participant E as AI Edge
+  participant P as Provider
+  participant V as Local Vault
+
+  U->>X: Start AI Notes (consent + settings)
+  X->>J: POST /ai/notes/sessions
+  J->>J: auth, consent, usage reservation
+  J->>R: create session hash + single-use edge-token record
+  J-->>X: 201 session + edge token
+  X->>E: WSS auth frame + audio/frame descriptors
+  E->>P: ASR / vision / synthesis
+  P-->>E: text tokens
+  E->>R: append bounded events
+  X->>J: GET /ai/notes/sessions/{id}/events
+  J->>R: tail events
+  J-->>X: SSE notes.block / notes.timestamp
+  X->>V: apply block to open note (user-triggered save)
+  U->>X: Stop
+  X->>J: POST .../stop
+  J->>E: stop session
+  J->>R: finalize + expire events
+  J-->>X: final summary + terminal event
+  X->>X: restore media volume, close stream

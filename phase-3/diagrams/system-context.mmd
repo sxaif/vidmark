@@ -1,0 +1,13 @@
+flowchart LR
+  user([Learner]) --> ext["Vidmark Extension<br/>Chromium MV3"]
+  user --> dash["Vidmark Dashboard<br/>React SPA"]
+  ext -->|"File System Access API"| vault[("Local Markdown Vault")]
+  ext -->|"HTTPS REST + SSE"| api["Vidmark Backend<br/>Java modular monolith"]
+  ext -->|"WSS media + short-lived token"| edge["Vidmark AI Edge<br/>Python FastAPI"]
+  dash -->|"HTTPS REST + SSE"| api
+  api -->|"internal HMAC HTTP + Redis Streams"| edge
+  api --> db[("PostgreSQL")]
+  api --> redis[("Redis<br/>ephemeral only")]
+  api -->|"OAuth / SMTP"| extauth["Google OAuth / SMTP"]
+  edge --> providers["Optional AI providers<br/>or self-hosted models"]
+  ext -->|"plays source video"| video[("Websites / local video")]

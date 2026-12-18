@@ -1,0 +1,65 @@
+flowchart TB
+  shared["shared"]
+  integrations["integrations"]
+  privacy["privacy"]
+  identity["identity"]
+  users["users"]
+  preferences["preferences"]
+  videos["videos"]
+  usage["usage"]
+  materials["materials"]
+  ai["ai"]
+  hovie["hovie"]
+  translate["translate"]
+  app["app"]
+
+  integrations --> shared
+  privacy --> shared
+  privacy --> integrations
+  identity --> privacy
+  identity --> integrations
+  identity --> shared
+  users --> identity
+  users --> shared
+  preferences --> identity
+  preferences --> shared
+  videos --> identity
+  videos --> privacy
+  videos --> shared
+  usage --> identity
+  usage --> privacy
+  usage --> shared
+  materials --> identity
+  materials --> videos
+  materials --> usage
+  materials --> privacy
+  materials --> shared
+  ai --> identity
+  ai --> usage
+  ai --> privacy
+  ai --> integrations
+  ai --> videos
+  ai --> shared
+  hovie --> ai
+  hovie --> materials
+  hovie --> usage
+  hovie --> privacy
+  hovie --> identity
+  hovie --> shared
+  translate --> ai
+  translate --> usage
+  translate --> privacy
+  translate --> videos
+  translate --> shared
+  app --> shared
+  app --> identity
+  app --> users
+  app --> preferences
+  app --> videos
+  app --> usage
+  app --> materials
+  app --> ai
+  app --> hovie
+  app --> translate
+  app --> privacy
+  app --> integrations

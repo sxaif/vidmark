@@ -1,0 +1,25 @@
+sequenceDiagram
+  autonumber
+  participant U as User
+  participant W as Dashboard
+  participant P as Privacy
+  participant I as Identity
+  participant S as Deletion Steps
+  participant O as Object Storage
+
+  U->>W: Request deletion
+  W->>W: fresh re-auth (WEB only)
+  W->>P: POST /privacy/deletions + X-Reauth-Token
+  P->>P: validate + consume re-auth
+  P->>I: suspendForDeletion(userId)
+  I->>I: status=DELETION_PENDING; revoke refresh families
+  P->>P: insert request PROCESSING
+  P-->>W: 202 DeletionAccepted + ticket
+  Note over P,S: after commit, ordered idempotent steps
+  P->>S: hovie(10), ai(20), translate(30), materials(40), videos(50), preferences(60), usage(70), users(80), identity(90)
+  S-->>P: per-step success or transient failure
+  P->>O: delete export artifacts / attachment objects
+  P->>P: cancel exports; delete export rows/tokens; delete audit rows; clear user_id; mark COMPLETED
+  U->>P: GET /privacy/deletions/{id} + X-Deletion-Ticket
+  P-->>U: status (no content)
+  Note over I: login/refresh blocked while DELETION_PENDING

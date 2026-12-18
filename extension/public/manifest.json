@@ -1,0 +1,19 @@
+﻿{
+  "manifest_version": 3,
+  "name": "Vidmark",
+  "version": "0.1.0",
+  "description": "Local-first video study toolkit.",
+  "minimum_chrome_version": "120",
+  "permissions": ["storage", "activeTab", "scripting", "offscreen", "tabCapture", "alarms"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*", "file:///*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

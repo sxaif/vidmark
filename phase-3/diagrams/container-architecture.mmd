@@ -1,0 +1,38 @@
+flowchart TB
+  subgraph Browser["User browser"]
+    cs["Content script<br/>playback + editor UI"]
+    sw["MV3 service worker<br/>stateless coordinator"]
+    off["Offscreen document<br/>capture owner"]
+    idb[("Extension IndexedDB<br/>vault handle + settings")]
+    cs --> sw
+    sw --> off
+    sw --> idb
+  end
+
+  subgraph Backend["Vidmark backend"]
+    api["vidmark-app<br/>REST + SSE"]
+    mods["identity, users, preferences,<br/>videos, materials, ai, hovie,<br/>translate, usage, privacy, integrations"]
+    api --> mods
+  end
+
+  subgraph Data["Operator-managed data"]
+    pg[("PostgreSQL")]
+    rd[("Redis ephemeral")]
+    obj[("Object storage<br/>exports + attachments")]
+  end
+
+  subgraph AI["AI edge"]
+    edge["vidmark-ai-edge<br/>FastAPI"]
+    route["Task routing + adapters"]
+    edge --> route
+  end
+
+  cs -->|"HTTPS REST/SSE"| api
+  off -->|"WSS media"| edge
+  api --> pg
+  api --> rd
+  api --> obj
+  api -->|"HMAC internal"| edge
+  edge --> rd
+  route --> providers["Hosted or self-hosted models"]
+  cs -->|"read/write"| vault[("Local vault")]

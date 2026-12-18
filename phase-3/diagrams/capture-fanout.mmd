@@ -1,0 +1,13 @@
+flowchart LR
+  tab["Active tab media"] --> cap["Offscreen capture<br/>tabCapture / getUserMedia"]
+  cap --> audio["Audio track"]
+  cap --> frames["Optional sampled frames<br/>≤1 fps, ≤300 KiB"]
+  audio --> fan{"Fan-out"}
+  fan --> notes["AI Notes consumer"]
+  fan --> trans["Live Translate consumer"]
+  frames --> notes
+  notes --> ws1["WSS to edge"]
+  trans --> ws2["WSS to edge"]
+  ws1 --> stop["Stop restores element volume"]
+  ws2 --> stop
+  stop --> close["Close sockets; expire ephemeral state"]
