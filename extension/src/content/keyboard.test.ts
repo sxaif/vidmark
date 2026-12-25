@@ -28,18 +28,46 @@ describe('isEditableTarget', () => {
 });
 
 describe('decideShortcut', () => {
-  it('maps speed shortcut keys', () => {
+  it('maps playback and overlay shortcut keys', () => {
     expect(decideShortcut(key(']'))).toEqual({ kind: 'increase' });
-    expect(decideShortcut(key('>'))).toEqual({ kind: 'increase' });
     expect(decideShortcut(key('['))).toEqual({ kind: 'decrease' });
-    expect(decideShortcut(key('<'))).toEqual({ kind: 'decrease' });
     expect(decideShortcut(key('\\'))).toEqual({ kind: 'reset' });
+    expect(decideShortcut(key('v'))).toEqual({ kind: 'show-overlay' });
+    expect(decideShortcut(key('V'))).toEqual({ kind: 'show-overlay' });
   });
 
-  it('ignores unrelated keys', () => {
+  it('ignores unrelated keys and YouTube speed controls', () => {
     expect(decideShortcut(key('a'))).toBeNull();
     expect(decideShortcut(key(' '))).toBeNull();
     expect(decideShortcut(key('='))).toBeNull();
+    expect(decideShortcut(key('>'))).toBeNull();
+    expect(decideShortcut(key('<'))).toBeNull();
+    expect(decideShortcut(key('>', { shiftKey: true }))).toBeNull();
+    expect(decideShortcut(key('<', { shiftKey: true }))).toBeNull();
+  });
+
+  it('leaves common YouTube playback keys unhandled', () => {
+    for (const keyValue of [
+      ' ',
+      'k',
+      'j',
+      'l',
+      'm',
+      'f',
+      't',
+      'i',
+      'c',
+      'ArrowLeft',
+      'ArrowRight',
+      'ArrowUp',
+      'ArrowDown',
+      '0',
+      ',',
+      '.',
+      '/',
+    ]) {
+      expect(decideShortcut(key(keyValue))).toBeNull();
+    }
   });
 
   it('ignores modified keys', () => {
@@ -47,6 +75,11 @@ describe('decideShortcut', () => {
     expect(decideShortcut(key(']', { metaKey: true }))).toBeNull();
     expect(decideShortcut(key(']', { altKey: true }))).toBeNull();
     expect(decideShortcut(key(']', { shiftKey: true }))).toEqual({ kind: 'increase' });
+    expect(decideShortcut(key('v', { ctrlKey: true }))).toBeNull();
+    expect(decideShortcut(key('v', { metaKey: true }))).toBeNull();
+    expect(decideShortcut(key('v', { altKey: true }))).toBeNull();
+    expect(decideShortcut(key('v', { shiftKey: true }))).toBeNull();
+    expect(decideShortcut(key('V', { shiftKey: true }))).toBeNull();
   });
 
   it('ignores composing and already-handled events', () => {
@@ -57,12 +90,14 @@ describe('decideShortcut', () => {
   it('ignores editable targets and editable composed paths', () => {
     const input = document.createElement('input');
     expect(decideShortcut(key(']', { target: input }))).toBeNull();
+    expect(decideShortcut(key('v', { target: input }))).toBeNull();
 
     const editable = document.createElement('div');
     editable.setAttribute('contenteditable', 'true');
     const nested = document.createElement('span');
     editable.appendChild(nested);
     expect(decideShortcut(key(']', { target: nested }))).toBeNull();
+    expect(decideShortcut(key('v', { target: nested }))).toBeNull();
 
     const pathEvent: ShortcutKeyEvent = {
       key: ']',
@@ -70,5 +105,6 @@ describe('decideShortcut', () => {
       composedPath: () => [document.body, input],
     };
     expect(decideShortcut(pathEvent)).toBeNull();
+    expect(decideShortcut({ ...pathEvent, key: 'v' })).toBeNull();
   });
 });

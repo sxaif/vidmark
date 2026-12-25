@@ -42,7 +42,7 @@ export interface ShortcutKeyEvent {
   composedPath?: () => EventTarget[];
 }
 
-export type ShortcutKind = 'increase' | 'decrease' | 'reset';
+export type ShortcutKind = 'increase' | 'decrease' | 'reset' | 'show-overlay';
 
 export interface ShortcutDecision {
   kind: ShortcutKind;
@@ -62,14 +62,17 @@ export function decideShortcut(event: ShortcutKeyEvent): ShortcutDecision | null
   if (isEditableTarget(event.target)) {
     return null;
   }
-  if (event.key === ']' || event.key === '>') {
+  if (event.key === ']') {
     return { kind: 'increase' };
   }
-  if (event.key === '[' || event.key === '<') {
+  if (event.key === '[') {
     return { kind: 'decrease' };
   }
   if (event.key === '\\') {
     return { kind: 'reset' };
+  }
+  if (!event.shiftKey && event.key.toLowerCase() === 'v') {
+    return { kind: 'show-overlay' };
   }
   return null;
 }

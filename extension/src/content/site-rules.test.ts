@@ -13,11 +13,12 @@ function createMemoryStorage(initial: Record<string, unknown> = {}): KeyValueSto
   const data: Record<string, unknown> = { ...initial };
   return {
     data,
-    async get(key: string) {
-      return key in data ? { [key]: data[key] } : {};
+    get(key: string) {
+      return Promise.resolve(key in data ? { [key]: data[key] } : {});
     },
-    async set(items: Record<string, unknown>) {
+    set(items: Record<string, unknown>) {
       Object.assign(data, items);
+      return Promise.resolve();
     },
   };
 }

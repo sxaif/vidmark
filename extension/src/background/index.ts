@@ -1,7 +1,7 @@
 import type { BackgroundRequest, BackgroundResponse, SiteRulePatch } from '../shared/types';
-import { SiteRuleStore, type KeyValueStorage } from '../content/site-rules';
+import { SiteRuleStore } from '../content/site-rules';
 
-const store = new SiteRuleStore(chrome.storage.local as unknown as KeyValueStorage);
+const store = new SiteRuleStore(chrome.storage.local);
 
 function isPatch(value: unknown): value is SiteRulePatch {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {

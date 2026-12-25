@@ -1,39 +1,52 @@
 # Phase 4 Progress Report
 
-Date saved: 2026-12-18
-Project root: `C:\Users\Lenovo X1\hovernotes-reverse-engineering`
+Date updated: 2026-12-21
+Project root: repository root (`hovernotes-reverse-engineering`)
 
 ## Current Status
 
-Phase 4 is **in progress and not yet approved as complete**.
+Phase 4 implementation is **complete for the approved Phase 4A and 4B scope and pending approval**. It is not yet approved as complete.
 
 - Phase 3 is complete and approved.
-- Backend engineering foundation is implemented and the last recorded local test run passed.
-- Extension playback-speed feature source and tests have been written, but dependencies have **not** been installed, and no extension test, typecheck, or build has been run yet.
-- Root infrastructure/CI/docs are incomplete.
-- No new features were implemented while producing this report.
+- Backend engineering foundation is implemented and the local Maven `verify` run passed.
+- Phase 4A playback-speed extension verification and Phase 4B lint setup are complete.
+- Manual Chrome smoke testing passed for unpacked installation, live playback, `V` overlay display, `]` increase, `[` decrease, `\` reset, and editable-field protection.
+- Root infrastructure, CI workflow, and developer documentation are now present.
+- The progress report and Maven CI cache configuration were refreshed during the final pre-commit review.
+- GitHub Actions has not run yet because no commit or push was made.
+- Actual Docker/Compose execution and `VidmarkApplicationIT` remain unverified locally because Docker is unavailable.
+- Remaining later-phase product features are still deferred.
 
 ## 1. Repository State
 
-Git repository exists on branch `master` with **no commits yet**. All project files are untracked.
+Git is on branch `master` at commit `30142a4` (`Initial checkpoint: architecture and engineering foundation`). No commit or push was made during this implementation pass.
 
-`git status --short` currently reports:
+`git status --short --untracked-files=all` reports:
 
 ```text
-?? .gitignore
-?? 00-investigation-policy.md
-?? 01-homepage-analysis.md
-?? 02-page-inventory.md
-?? 03-ui-components.md
-?? 04-technology-observations.md
-?? 05-screenshots/
-?? backend/
-?? extension/
-?? phase-2/
-?? phase-3/
+ M PHASE-4-PROGRESS.md
+ M backend/vidmark-app/pom.xml
+ M extension/package.json
+ M extension/src/background/index.ts
+ M extension/src/content/index.ts
+ M extension/src/content/keyboard.test.ts
+ M extension/src/content/keyboard.ts
+ M extension/src/content/site-rules.test.ts
+ M extension/src/content/video-detection.test.ts
+ M extension/vite.content.config.ts
+?? .env.example
+?? .github/workflows/ci.yml
+?? .nvmrc
+?? README.md
+?? docker-compose.yml
+?? extension/eslint.config.js
+?? extension/package-lock.json
+?? extension/src/background/index.test.ts
+?? extension/src/content/index.test.ts
+?? extension/src/test/fake-chrome.ts
 ```
 
-No destructive Git commands were run.
+`.gitignore` already excludes `.env` files except `.env.example`, build outputs, dependencies, Maven targets, logs, and local databases. Generated `extension/dist/` and Maven `target/` files are not untracked source changes.
 
 ## 2. Completed Phase 4 Tasks
 
@@ -57,112 +70,110 @@ Implemented under `backend/`:
   - `vidmark-app`
 - Stack pinned to Spring Boot `4.2.0`, Java `21` compile target, Maven Wrapper `3.3.4`.
 - Module `package-info.java` files and dependency DAG boundaries.
-- Shared kernel:
-  - `Ids` with monotonic UUIDv7 generation
-  - `ErrorCode`
-  - `ApiError`
-  - `ApiException`
-  - `AuthPrincipal`
-  - `ClientType`
-  - `PageRequest`
-  - `PageResponse`
-  - `UserDeletionStep`
-- Integration ports:
-  - `AiRuntimePort`
-  - `MailSenderPort`
-  - `ObjectStoragePort`
-  - `OAuthProviderPort`
-- App bootstrap:
-  - `VidmarkApplication`
-  - `SecurityConfig`
-  - `RequestIdFilter`
-  - `MetaVersion`
-  - `MetaController` at `/api/v1/meta`
-  - `ApiExceptionHandler`
-- Configuration and persistence baseline:
-  - `application.yml`
-  - `V1__common_baseline.sql`
-- Backend tests written:
+- Shared kernel, integration ports, app bootstrap, configuration, and common baseline migration.
+- Stateless security configuration allowing only `/api/v1/meta/version`, `/actuator/health`, and `/actuator/health/**`; all other requests are denied.
+- Backend tests:
   - `IdsTest`
   - `MetaControllerTest`
   - `RequestIdFilterTest`
   - `ModuleBoundaryTest`
-  - `VidmarkApplicationIT` (rewritten to `java.net.http.HttpClient` after `TestRestTemplate` was unavailable in Spring Boot 4.2.0)
+  - `VidmarkApplicationIT` (uses `java.net.http.HttpClient`)
 
 ### Extension scaffold and playback-speed feature
 
-Created under `extension/`:
+Existing source under `extension/` includes:
 
-- `package.json`
-- `tsconfig.json`
-- `vite.content.config.ts`
-- `vite.background.config.ts`
-- `vitest.config.ts`
-- `public/manifest.json`
-- Shared modules:
-  - `src/shared/speed.ts`
-  - `src/shared/types.ts`
-  - `src/shared/speed.test.ts`
-- Content-script modules:
-  - `src/content/index.ts`
-  - `src/content/video-detection.ts`
-  - `src/content/keyboard.ts`
-  - `src/content/site-rules.ts`
-  - `src/content/player-controller.ts`
-  - `src/content/overlay.ts`
-  - `video-detection.test.ts`
-  - `keyboard.test.ts`
-  - `site-rules.test.ts`
-  - `player-controller.test.ts`
-  - `overlay.test.ts`
-- Background service worker:
-  - `src/background/index.ts`
+- Configuration: `package.json`, `tsconfig.json`, `vite.content.config.ts`, `vite.background.config.ts`, `vitest.config.ts`.
+- Manifest and shared modules.
+- Content-script modules for video detection, keyboard shortcuts, site rules, player control, overlay, and initialization.
+- Background service worker and message handling.
+- Unit tests for shared rules, content modules, and background behavior.
 
-Planned feature behavior reflected in the implementation:
+Playback-speed behavior:
 
 - Speed clamped to `0.1x–16x`, rounded to 2 decimals.
-- Step size `0.25x`.
+- Step size `0.25x`; default `1x`.
 - `preservesPitch = true` and `webkitPreservesPitch = true`.
-- Shortcuts: `]`/`>` increase, `[`/`<` decrease, `\` reset to `1x`.
-- Editable-target and modifier guards.
+- Shortcuts: `]` increase, `[` decrease, `\` reset to `1x`; `V` shows the current speed without changing playback or storage.
+- `V` is case-insensitive and ignored with Shift or Ctrl/Alt/Meta; all shortcuts ignore those modifiers where applicable, editable targets, composing input, and already-prevented events. The `<`/`>` aliases and common YouTube keyboard controls pass through unchanged.
 - Per-site `enabled` and `speed` rules under `vidmark.siteRules.v1`.
 - Shadow-DOM speed indicator with auto-hide.
 - Background message API for site-rule get/update.
 
-## 3. Incomplete Phase 4 Tasks
+### Phase 4A verification and hardening
 
-### Extension verification and packaging
+- Installed extension dependencies; `package-lock.json` is present.
+- Added `src/content/index.test.ts` with 10 integration tests covering initialization, keyboard shortcuts, the `V` overlay, editable/modifier guards, YouTube control pass-through, storage persistence, delayed video attachment, external rate mirroring, site enable/disable, and cleanup.
+- Expanded `src/content/keyboard.test.ts` to 7 tests covering editable targets and composed paths, modified keys, composing/already-prevented events, overlay shortcuts, and YouTube controls.
+- Added `src/test/fake-chrome.ts` with in-memory storage/runtime message helpers.
+- Added `src/background/index.test.ts` with 4 tests covering default rules, updates/clamping/persistence, malformed messages, and storage errors.
+- Removed obsolete `inlineDynamicImports: true` from `vite.content.config.ts`; the build warning is gone.
+- Verified `npm test`: **8 test files, 46 tests passed**.
+- Verified `npm run typecheck`: passed.
+- Verified `npm run build`: content `13.35 kB`, background `4.53 kB`.
+- Verified `npm audit --omit=dev`: **0 vulnerabilities**.
+- Manual Chrome smoke testing passed with `extension/dist` loaded as an unpacked extension: playback initialized correctly, `V` displayed the current speed, `]` and `[` adjusted speed, `\` reset to `1x`, and shortcuts were ignored in editable fields.
 
-- `node_modules/` does not exist.
-- `package-lock.json` does not exist.
-- `dist/` does not exist.
-- Extension tests have not been executed.
-- TypeScript typecheck has not been executed.
-- Vite content/background builds have not been executed.
-- No content-script integration test yet verifies the full init/keyboard/storage wiring.
-- Manifest permissions are broader than the current playback-speed feature alone (reserved for later phases); review before Chrome load testing.
+### Phase 4B root infrastructure, CI, and documentation
 
-### Root infrastructure / CI / documentation
+- Added root `docker-compose.yml`:
+  - PostgreSQL `18.7` with `unless-stopped` restart policy.
+  - Localhost-bound `${POSTGRES_PORT:-5432}:5432`.
+  - Named `postgres-data` volume mounted at `/var/lib/postgresql`, matching PostgreSQL 18+ image layout.
+  - TCP healthcheck using `pg_isready` with `$${POSTGRES_USER}` and `$${POSTGRES_DB}` expansion deferred to the container.
+  - Defaults align with backend: user/password `vidmark`, database `vidmark`.
+- Added `.env.example` with `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT`, `VIDMARK_DB_URL`, `VIDMARK_DB_USER`, `VIDMARK_DB_PASSWORD`, and `PORT`. The README explains that Compose and Spring use different variable names and that Spring does not load root `.env` automatically.
+- Added `.nvmrc` with Node.js `24.19.0`.
+- Added `.github/workflows/ci.yml`:
+  - Runs on pushes to `master` and pull requests; uses read-only `contents` permission and concurrency cancellation.
+  - `backend` job: Temurin JDK 21, Maven cache keyed by all `backend/**/pom.xml` files, `bash ./mvnw --batch-mode --no-transfer-progress verify` from `backend/`, then uploads `backend/**/target/*-reports/**` with `if: always()`.
+  - `extension` job: Node from `.nvmrc`, npm cache, `npm ci`, lint, typecheck, tests, and build.
+  - Third-party actions are pinned to commit SHAs for `checkout` v6.1.0, `setup-java` v5.7.0, `setup-node` v6.5.0, and `upload-artifact` v6.0.0.
+- Added root `README.md` covering prerequisites, Compose database startup and environment alignment, backend run/test commands for Unix and PowerShell, extension setup/test/build and unpacked loading, health/meta endpoint checks, playback-speed controls, CI, and project documentation links.
+- Added `maven-failsafe-plugin` in `backend/vidmark-app/pom.xml` with `**/*IT.java` includes. Managed version `3.6.1`, `integration-test`/`verify` executions, reporter configuration, and `classesDirectory` come from the parent plugin management.
+- Added extension linting:
+  - `extension/package.json` now has `"lint": "eslint . --max-warnings=0"`.
+  - Added `extension/eslint.config.js` using ESLint 10 flat config, `@eslint/js` recommended, `typescript-eslint` type-checked rules, browser globals, and `projectService` rooted at the extension directory. JavaScript config files disable type-aware rules.
+  - Split TypeScript tooling into side-by-side npm aliases because `typescript-eslint@8.76.0` supports TypeScript `<6.1.0` while the typechecker remains TypeScript 7: `@typescript/native` is aliased to `typescript@7.0.2`, and `typescript` is aliased to `@typescript/typescript6@6.0.2`.
+  - `npm exec tsc -- --version` reports `7.0.2`; `npm exec tsc6 -- --version` reports `6.0.3` despite npm reporting the alias package as `6.0.2`. Lint and typecheck both pass with these resolved tools.
+  - Installed versions include `eslint@10.17.0`, `@eslint/js@10.0.1`, `typescript-eslint@8.76.0`, `globals@17.15.0`, `happy-dom@21.0.4`, `vite@8.4.4`, and `vitest@5.1.2`; updated `package-lock.json`.
+  - Fixed reported lint errors with behavior-preserving changes in `src/background/index.ts`, `src/content/index.ts`, `src/content/site-rules.test.ts`, `src/content/video-detection.test.ts`, and `src/test/fake-chrome.ts` (removed redundant casts/imports and returned `Promise.resolve(...)` from test storage stubs).
 
-- `docker-compose.yml` is missing.
-- `.env.example` is missing.
-- `README.md` is missing.
-- `.github/workflows/` exists but is empty; CI workflow is missing.
-- `.gitignore` already exists and contains Java, Maven, Node, IDE, OS, log, and local database ignores. Note: it ignores `.mvn/wrapper/maven-wrapper.jar`.
+### Manifest permission review
 
-### Backend integration test execution
+No change was made to `extension/public/manifest.json`.
 
-- `VidmarkApplicationIT` exists but Docker is not installed (`docker` is not recognized on PATH).
-- No `VidmarkApplicationIT` Surefire report is present.
-- No Maven Failsafe configuration was observed; verify how/when `*IT` tests are executed once Docker is available.
+- Current runtime code uses `chrome.storage` and `chrome.runtime.onMessage` only.
+- The manifest declares `storage`, `activeTab`, `scripting`, `offscreen`, `tabCapture`, and `alarms`. All six are part of the approved Phase 3 extension baseline; the extra five are reserved for later timestamped screenshots, offscreen capture, and scheduled token refresh features.
+- Residual follow-up before publishing: the manifest uses broad content-script matches (`http://*/*`, `https://*/*`, `file:///*`), while Phase 3 architecture notes prefer optional host permissions for user-enabled sites. This was left unchanged to avoid altering playback-speed behavior or the approved architecture; resolve permission/host-access strategy before Chrome Web Store publication.
+
+## 3. Incomplete or Unverified Items
+
+### Docker and integration test execution
+
+- Docker is not installed / not on PATH, so `docker compose config`, `docker compose up`, healthcheck stabilization, persistence, and `VidmarkApplicationIT` were not executed.
+- `docker-compose.yml` was syntax-parsed successfully as a mapping using PyYAML `6.0.1`; Compose-specific schema validation was not run.
+- The Failsafe integration-test phase ran locally and reports `VidmarkApplicationIT` as skipped because Docker is unavailable (`@Testcontainers(disabledWithoutDocker = true)`). Real application startup, Flyway migration, Testcontainers PostgreSQL, and HTTP verification remain unverified.
+- Failsafe report now exists under `backend/vidmark-app/target/failsafe-reports/`.
+
+### CI workflow execution
+
+- `.github/workflows/ci.yml` was syntax-parsed successfully as a mapping using PyYAML `6.0.1`. GitHub Actions schema/actionlint validation and an actual remote run require commit/push and were not performed.
+- Backend CI correctness therefore remains untested in GitHub-hosted Ubuntu with Docker. The workflow's `bash ./mvnw` invocation avoids depending on the wrapper's tracked file mode.
 
 ## 4. Build and Test Status
 
 ### Backend
 
-Last recorded local run: `backend` test suite with JDK 21 (`JAVA_HOME='C:\Program Files\Java\jdk-21'`, `.\mvnw.cmd test`).
+Last recorded local run: from `backend/` with `$env:JAVA_HOME='C:\Program Files\Java\jdk-21'`:
 
-Existing Surefire reports under `backend/vidmark-app/target/surefire-reports/`:
+```powershell
+.\mvnw.cmd --batch-mode --no-transfer-progress verify
+```
+
+Result: **BUILD SUCCESS** (all 14 reactor projects).
+
+Surefire unit tests:
 
 | Test class | Tests | Failures | Errors | Skipped |
 |---|---:|---:|---:|---:|
@@ -171,14 +182,35 @@ Existing Surefire reports under `backend/vidmark-app/target/surefire-reports/`:
 | `MetaControllerTest` | 1 | 0 | 0 | 0 |
 | `IdsTest` | 3 | 0 | 0 | 0 |
 
-Total recorded: **18 tests, 0 failures, 0 errors, 0 skipped**.
+Surefire total: **18 tests, 0 failures, 0 errors, 0 skipped**.
 
-Status: **passing at last recorded run**. Maven test execution also implies backend compilation succeeded. The Docker-dependent `VidmarkApplicationIT` was not present in the Surefire reports and has not been verified in this environment.
+Failsafe integration tests:
+
+| Test class | Tests | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|
+| `VidmarkApplicationIT` | 1 | 0 | 0 | 1 |
+
+The skip is due to unavailable Docker, not a passed application integration run. Maven executed `failsafe:3.6.1:integration-test` and `failsafe:3.6.1:verify` successfully.
 
 ### Extension
 
-- No install, test, typecheck, or build has been run yet.
-- No existing test result or build artifact to report.
+Commands run from `extension/`:
+
+| Check | Result |
+|---|---|
+| `npm install` | Completed; lockfile created/updated |
+| `npm run lint` | Passed with `--max-warnings=0` |
+| `npm run typecheck` | Passed |
+| `npm test` | Passed: 8 files, 46 tests |
+| `npm run build` | Passed; `dist/content.js` 13.35 kB, `dist/background.js` 4.53 kB |
+| `npm audit --omit=dev` | 0 vulnerabilities |
+
+### Configuration syntax
+
+| File | Check | Result |
+|---|---|---|
+| `docker-compose.yml` | PyYAML `safe_load` | Parsed as mapping |
+| `.github/workflows/ci.yml` | PyYAML `safe_load` | Parsed as mapping |
 
 ### Environment
 
@@ -189,32 +221,11 @@ Status: **passing at last recorded run**. Maven test execution also implies back
 
 ## 5. Next Task to Resume
 
-Exact next task: **verify and finish the extension playback-speed work, then add root infra/CI/docs, then report and stop for approval**.
+Phase 4A and Phase 4B implementation and verification are complete, and the working tree is prepared for final pre-commit review and approval. Do not commit or push unless explicitly requested. Remaining follow-ups:
 
-From project root, run in this order:
+1. Review the working tree and approve/commit the Phase 4A and 4B changes.
+2. After pushing, confirm both GitHub Actions jobs pass on GitHub-hosted Ubuntu.
+3. When Docker is available, run `docker compose config`, start PostgreSQL, verify healthy status, and run `backend` Maven `verify` so `VidmarkApplicationIT` executes instead of skipping.
+4. Resolve the manifest host-permission strategy before publishing the extension.
 
-```powershell
-cd extension
-npm install
-npm test
-npm run typecheck
-npm run build
-```
-
-If install/test/typecheck/build fail, fix only extension playback-speed issues without changing the approved architecture. After extension verification:
-
-1. Add root `docker-compose.yml` (PostgreSQL 18.7, healthcheck, volume).
-2. Add `.env.example`.
-3. Add `.github/workflows/ci.yml` with backend and extension jobs.
-4. Add root `README.md` with setup, test, build, and run commands.
-5. Re-run backend tests if any backend files changed:
-
-```powershell
-$env:JAVA_HOME = 'C:\Program Files\Java\jdk-21'
-cd backend
-.\mvnw.cmd test
-```
-
-6. Report created files, architecture, commands, test results (including Docker limitation), then **stop for approval**.
-
-Do not implement the remaining deferred product features before approval: timestamped notes/editor/vault/focus mode/dashboard, auth, persistence endpoints, AI/Hovie/translate, or other later-phase functionality.
+Do not implement remaining deferred product features before approval: timestamped notes/editor/vault/focus mode/dashboard, auth, persistence endpoints, AI/Hovie/translate, or other later-phase functionality.

@@ -3,7 +3,7 @@ import type { SiteRule } from '../shared/types';
 import { decideShortcut } from './keyboard';
 import { SpeedOverlay } from './overlay';
 import { PlayerController } from './player-controller';
-import { SiteRuleStore, createDefaultRule, type KeyValueStorage } from './site-rules';
+import { SiteRuleStore, createDefaultRule } from './site-rules';
 import { detectPrimaryVideo } from './video-detection';
 
 declare global {
@@ -22,7 +22,7 @@ export function initPlaybackSpeed(
   win.__vidmarkSpeedLoaded__ = true;
 
   const siteKey = win.location.hostname || LOCAL_FILE_HOSTNAME;
-  const store = new SiteRuleStore(chrome.storage.local as unknown as KeyValueStorage);
+  const store = new SiteRuleStore(chrome.storage.local);
   let rule: SiteRule = createDefaultRule(siteKey);
   let controller: PlayerController | null = null;
   let overlay: SpeedOverlay | null = null;
@@ -108,6 +108,13 @@ export function initPlaybackSpeed(
     }
     const video = currentVideo();
     if (!video) {
+      return;
+    }
+    if (decision.kind === 'show-overlay') {
+      event.preventDefault();
+      event.stopPropagation();
+      overlay ??= new SpeedOverlay(doc);
+      overlay.show(video.playbackRate);
       return;
     }
     const activeController = ensureController(video);

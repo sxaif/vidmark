@@ -3,18 +3,17 @@ import { detectPrimaryVideo } from './video-detection';
 
 function makeVideo(width: number, height: number): HTMLVideoElement {
   const video = document.createElement('video');
-  video.getBoundingClientRect = () =>
-    ({
-      x: 0,
-      y: 0,
-      width,
-      height,
-      top: 0,
-      left: 0,
-      right: width,
-      bottom: height,
-      toJSON: () => ({}),
-    }) as DOMRect;
+  video.getBoundingClientRect = () => ({
+    x: 0,
+    y: 0,
+    width,
+    height,
+    top: 0,
+    left: 0,
+    right: width,
+    bottom: height,
+    toJSON: () => ({}),
+  });
   return video;
 }
 
